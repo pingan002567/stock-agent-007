@@ -68,6 +68,9 @@
   .tab.on{color:var(--ink);font-weight:600;border-bottom-color:var(--ink)}
   .tab-n{font-family:var(--mono);font-size:10.5px;color:var(--faint)}
   .tab-dot{width:5px;height:5px;border-radius:50%;background:var(--warn)}
+  .tab.alert{color:var(--warn)}
+  .tab.alert .tab-n{color:var(--warn);opacity:.8}
+  .tab.alert.on{border-bottom-color:var(--warn)}
   .tab-pane{display:none}
   .tab-pane.show{display:block}
 
@@ -124,7 +127,7 @@
 <body>
 <div class="doc">
   <h1>侧栏结构：Tab 方案 vs 分区方案</h1>
-  <div class="sub">结论先说：<b>Tab 更好</b>，但必须补一条「跨 Tab 的状态提示」，否则任务失败会被藏起来。下面是三种做法并排。</div>
+  <div class="sub">结论先说：<b>Tab 更好</b>。失败通过 Tab 本身提示（文字变琥珀 + 圆点），不额外加提示条。下面是三种做法并排。</div>
 
   <div class="sec-title">一、并排看</div>
   <div class="row three">
@@ -180,18 +183,13 @@
 
         <div class="tabs">
           <div class="tab on" data-tab="t-chat">对话 <span class="tab-n">3</span></div>
-          <div class="tab" data-tab="t-auto">自动任务 <span class="tab-n">4</span><span class="tab-dot"></span></div>
+          <div class="tab alert" data-tab="t-auto">自动任务 <span class="tab-n">4</span><span class="tab-dot"></span></div>
         </div>
 
         <div class="tab-pane show" id="t-chat">
           <div class="c-item on"><span class="c-title">下周 A 股的三个观察点</span><span class="c-time">14:20</span><span class="unread"></span></div>
           <div class="c-item"><span class="c-title">华东医药跌破 20 日线怎么办</span><span class="c-time">11/17</span></div>
           <div class="c-item"><span class="c-title">关于盘后报告：权重超限…</span><span class="c-time">11/18</span></div>
-          <div class="xstrip" data-tab="t-auto">
-            <span class="dot"></span>
-            <span>自动任务：今日 <b>2/4</b> 完成，<b>1 项失败</b></span>
-            <span class="go">去看 →</span>
-          </div>
         </div>
 
         <div class="tab-pane" id="t-auto">
@@ -235,7 +233,7 @@
 
   <div class="why" style="margin-top:16px">
     Tab 好的地方：<em>列表只装一类东西</em>——对话页永远只有对话，不会因为今天跑了 4 个任务而多出 4 条；任务页可以有自己的排版（时间列、状态点、历史折叠），不受对话列表的行高约束。
-    <br>Tab 的代价：<em>失败会被藏起来</em>。所以必须有第三张图里的那个提示条（对话页底部常驻一行「自动任务：2/4 完成，1 项失败 →」），以及 Tab 上的小圆点。
+    <br>Tab 唯一的代价是<em>失败不在当前视野里</em>。做法是让 Tab 自己承担这个信息：有失败时「自动任务」四个字变琥珀、后面带一个琥珀点；没有失败时是普通灰色。<em>不加提示条、不加横幅</em>——左侧栏每多一个常驻块，对话列表就少一行。
   </div>
 
   <div class="sec-title">二、三个方案的取舍</div>
@@ -252,7 +250,7 @@
         <td><b>B. Tab</b><br><span style="color:var(--accent)">推荐</span></td>
         <td>顶部两个 Tab：对话 / 自动任务；各自一套列表与布局</td>
         <td>列表纯净；任务区可做时间表；切换快</td>
-        <td>必须补：Tab 角标 + 对话页常驻状态条，否则漏看失败</td>
+        <td>失败只在 Tab 上提示（文字变琥珀 + 点）</td>
       </tr>
       <tr>
         <td><b>C. 只做标记</b></td>
@@ -269,7 +267,7 @@
     <tbody>
       <tr><td>默认 Tab</td><td>对话（主用途）；记住上次停留的 Tab，但启动时一律回到「对话」</td></tr>
       <tr><td>Tab 角标</td><td>对话：未读数（人话：报告里被追问的新回复）；自动任务：失败数用琥珀点，无数字</td></tr>
-      <tr><td>跨 Tab 提示</td><td>对话 Tab 底部常驻一行状态条；任务全部正常时显示灰字「今日 4 项全部完成」，失败时变琥珀并带「去看 →」</td></tr>
+      <tr><td>失败怎么发现</td><td><b>只靠 Tab 本身</b>：有失败时「自动任务」文字变琥珀 + 圆点；全部正常时保持灰色无点。不另加提示条</td></tr>
       <tr><td>任务聚合</td><td>每个任务一行；点开看历史（按天）；同一天重跑覆盖而非新增</td></tr>
       <tr><td>追问升级</td><td>在任务会话里发了消息 → 该会话移到对话 Tab，标题带来源「盘后报告 · …」</td></tr>
       <tr><td>搜索</td><td>搜索时跨两个 Tab，结果按分区展示；Tab 状态临时变为「搜索结果」</td></tr>
