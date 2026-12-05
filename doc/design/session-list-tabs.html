@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Stock Agent · 会话侧栏：Tab 方案 vs 分区方案</title>
+<style>
+  :root{
+    --paper:#FBFAF7; --paper-2:#F4F2EC; --canvas:#F2F2EF;
+    --ink:#14181C; --ink-2:#3D444B; --ink-3:#6B737B; --faint:#8D9199;
+    --rule:#E2DED4; --rule-strong:#CFC9BB;
+    --accent:#1F5C55; --accent-soft:#E7F0EE;
+    --up:#C0352B; --down:#2E7D5B; --warn:#A8761A; --warn-soft:#FBF3E2;
+    --serif:"Songti SC","Source Han Serif SC","Noto Serif SC",serif;
+    --mono:"SF Mono",ui-monospace,Menlo,Consolas,monospace;
+    --sans:-apple-system,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{background:var(--canvas);color:var(--ink);font:13px/1.7 var(--sans);padding:34px 38px 80px}
+  .doc{max-width:1340px;margin:0 auto}
+  h1{font-size:19px;font-weight:600;letter-spacing:-.01em}
+  .sub{color:var(--ink-3);font-size:12.5px;margin-top:6px}
+  .sec-title{font-size:12.5px;font-weight:600;color:var(--ink-2);margin:28px 0 12px;display:flex;align-items:center;gap:8px}
+  .sec-title::before{content:"";width:14px;height:1px;background:var(--rule-strong)}
+  code{font-family:var(--mono);font-size:11.5px;background:var(--paper);border:1px solid var(--rule);padding:1px 5px;border-radius:3px}
+  .badge{font-size:10.5px;padding:1px 7px;border-radius:3px;border:1px solid}
+  .badge.old{color:var(--up);border-color:#f0c9c4;background:#fdf3f1}
+  .badge.new{color:var(--accent);border-color:#bcd7d1;background:var(--accent-soft)}
+  .badge.alt{color:var(--ink-3);border-color:var(--rule);background:var(--paper-2)}
+
+  .row{display:grid;gap:20px;align-items:start}
+  .row.three{grid-template-columns:352px 352px 352px}
+  .row.two{grid-template-columns:352px 1fr}
+  @media(max-width:1200px){.row.three{grid-template-columns:352px 352px}}
+  .col-head{display:flex;align-items:baseline;gap:8px;margin-bottom:8px}
+  .col-head b{font-size:13px}
+  .col-head span{font-size:11.5px;color:var(--ink-3)}
+
+  .side{background:var(--paper);border:1px solid var(--rule);border-radius:4px;padding:12px 10px;min-height:520px}
+  .side-top{display:flex;align-items:center;gap:8px;padding:2px 4px 10px;border-bottom:1px solid var(--rule);margin-bottom:10px}
+  .side-brand{width:26px;height:26px;border-radius:4px;background:var(--paper-2);border:1px solid var(--rule);display:grid;place-items:center;font-size:12px}
+  .side-name{font-size:13px;font-weight:600}
+  .side-sub{font-size:10.5px;color:var(--ink-3)}
+  .new-btn{margin:8px 0 10px;height:30px;border:1px solid var(--rule-strong);border-radius:4px;background:transparent;color:var(--ink);font:inherit;font-size:12.5px;width:100%;cursor:pointer}
+  .new-btn:hover{border-color:var(--accent);color:var(--accent)}
+  .grp-label{font-size:10.5px;color:var(--faint);padding:8px 6px 4px;font-weight:600}
+
+  /* 现状 */
+  .s-item{display:flex;align-items:baseline;gap:8px;padding:7px 8px;border-radius:4px;cursor:pointer}
+  .s-item:hover{background:var(--paper-2)}
+  .s-item.on{background:var(--paper-2);box-shadow:inset 2px 0 0 var(--rule-strong)}
+  .s-title{flex:1;min-width:0;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .s-time{font-size:10.5px;color:var(--faint);font-family:var(--mono)}
+  .s-count{font-size:10.5px;color:var(--faint);padding-left:6px}
+
+  /* 通用条目 */
+  .c-item{display:flex;align-items:baseline;gap:8px;padding:7px 8px;border-radius:4px;cursor:pointer;border-left:2px solid transparent}
+  .c-item:hover{background:var(--paper-2)}
+  .c-item.on{background:var(--paper-2);border-left-color:var(--accent)}
+  .c-title{flex:1;min-width:0;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .c-time{font-size:10.5px;color:var(--faint);font-family:var(--mono)}
+  .unread{width:5px;height:5px;border-radius:50%;background:var(--accent);flex:none;margin-bottom:1px}
+
+  /* Tab */
+  .tabs{display:flex;align-items:center;gap:16px;padding:2px 6px 0;border-bottom:1px solid var(--rule);margin:2px 0 8px}
+  .tab{position:relative;padding:6px 0 8px;font-size:12.5px;color:var(--ink-3);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;display:flex;align-items:center;gap:5px}
+  .tab:hover{color:var(--ink)}
+  .tab.on{color:var(--ink);font-weight:600;border-bottom-color:var(--ink)}
+  .tab-n{font-family:var(--mono);font-size:10.5px;color:var(--faint)}
+  .tab-dot{width:5px;height:5px;border-radius:50%;background:var(--warn)}
+  .tab-pane{display:none}
+  .tab-pane.show{display:block}
+
+  /* 自动任务列表 */
+  .auto-sum{display:flex;gap:10px;flex-wrap:wrap;font-size:11px;color:var(--ink-3);padding:4px 6px 8px}
+  .auto-sum b{font-family:var(--mono);font-size:10.5px;color:var(--ink-2);font-weight:500}
+  .task{display:flex;align-items:center;gap:9px;padding:7px 8px;border-radius:4px;cursor:pointer}
+  .task:hover{background:var(--paper-2)}
+  .task-time{font-family:var(--mono);font-size:10.5px;color:var(--faint);width:38px;flex:none;font-variant-numeric:tabular-nums}
+  .task-name{flex:1;min-width:0;font-size:12.5px;font-family:var(--serif);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .task-chev{font-size:9px;color:var(--faint);transition:transform .15s}
+  .task.open .task-chev{transform:rotate(90deg)}
+  .dot{width:6px;height:6px;border-radius:50%;flex:none}
+  .dot.ok{background:var(--accent)}
+  .dot.bad{background:var(--warn)}
+  .dot.idle{background:var(--rule-strong)}
+  .dot.busy{background:var(--accent);animation:pulse 1.4s ease-in-out infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.25}}
+  .task-hist{display:none;padding:2px 8px 8px 55px}
+  .task-hist.show{display:block}
+  .hist-line{display:flex;align-items:center;gap:8px;padding:3px 0;font-size:11.5px;color:var(--ink-3);cursor:pointer}
+  .hist-line:hover{color:var(--ink)}
+  .hist-line .d{font-family:var(--mono);font-size:10.5px;color:var(--faint);width:38px}
+  .hist-line .x{font-size:10.5px;color:var(--faint)}
+  .hist-line .warnx{color:var(--warn)}
+
+  /* 分区方案：自动任务区头 */
+  .auto-head{display:flex;align-items:center;gap:6px;padding:10px 6px 6px;border-top:1px solid var(--rule);margin-top:10px;cursor:pointer}
+  .auto-head .t{font-size:10.5px;font-weight:600;color:var(--faint)}
+  .auto-head .n{font-family:var(--mono);font-size:10.5px;color:var(--faint)}
+  .auto-head .chev{margin-left:auto;font-size:10px;color:var(--faint)}
+
+  /* 跨 tab 提示条 */
+  .xstrip{display:flex;align-items:center;gap:7px;margin:10px 2px 0;padding:7px 9px;border:1px solid var(--rule);border-radius:4px;background:var(--warn-soft);font-size:11.5px;color:var(--ink-2);cursor:pointer}
+  .xstrip .dot{background:var(--warn)}
+  .xstrip b{font-weight:600}
+  .xstrip .go{margin-left:auto;color:var(--accent);font-size:11px}
+
+  .box{background:var(--paper);border:1px solid var(--rule);border-radius:4px;padding:14px 16px}
+  .box h3{font-size:12px;font-weight:600;color:var(--ink-2);margin-bottom:8px;font-family:var(--serif)}
+  .box p{font-size:12.5px;color:var(--ink-2);line-height:1.85;margin-bottom:8px}
+  .box p:last-child{margin-bottom:0}
+  table.doc{width:100%;border-collapse:collapse;font-size:12px;background:var(--paper);border:1px solid var(--rule)}
+  table.doc th,table.doc td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+  table.doc th{background:var(--paper-2);font-weight:600;font-size:11.5px;color:var(--ink-2)}
+  table.doc tr:last-child td{border-bottom:none}
+  .why{border-left:2px solid var(--accent);padding:2px 0 2px 12px;font-size:12.5px;color:var(--ink-2);line-height:1.85;margin:10px 0}
+  .why em{font-style:normal;color:var(--accent)}
+  .legend{display:flex;flex-wrap:wrap;gap:14px;font-size:11.5px;color:var(--ink-3)}
+  .legend span{display:inline-flex;align-items:center;gap:5px}
+  .legend i{width:6px;height:6px;border-radius:50%;display:inline-block}
+</style>
+</head>
+<body>
+<div class="doc">
+  <h1>侧栏结构：Tab 方案 vs 分区方案</h1>
+  <div class="sub">结论先说：<b>Tab 更好</b>，但必须补一条「跨 Tab 的状态提示」，否则任务失败会被藏起来。下面是三种做法并排。</div>
+
+  <div class="sec-title">一、并排看</div>
+  <div class="row three">
+    <!-- 现状 -->
+    <div>
+      <div class="col-head"><b>现状</b><span class="badge old">混排</span></div>
+      <div class="side">
+        <div class="side-top"><div class="side-brand">▥</div>
+          <div><div class="side-name">Stock Agent</div><div class="side-sub">远端 · 47.103.58.33:8686</div></div></div>
+        <button class="new-btn">＋ 新建对话</button>
+        <div class="grp-label">今天</div>
+        <div class="s-item on"><span class="s-title">加密货币亚洲时段前瞻 12-05</span><span class="s-time">16:00</span><span class="s-count">2 条</span></div>
+        <div class="grp-label">更早</div>
+        <div class="s-item"><span class="s-title">盘中报告 11-18</span><span class="s-time">11/18</span><span class="s-count">1 条</span></div>
+        <div class="s-item"><span class="s-title">盘前报告 11-18</span><span class="s-time">11/18</span><span class="s-count">2 条</span></div>
+        <div class="s-item"><span class="s-title">加密货币日线复盘 11-18</span><span class="s-time">11/18</span><span class="s-count">2 条</span></div>
+        <div class="s-item"><span class="s-title">每日机会发现 11-17</span><span class="s-time">11/17</span><span class="s-count">2 条</span></div>
+        <div class="s-item"><span class="s-title">盘后报告 11-17</span><span class="s-time">11/17</span><span class="s-count">2 条</span></div>
+        <div class="s-item"><span class="s-title">加密货币亚洲时段前瞻 11-17</span><span class="s-time">11/17</span><span class="s-count">2 条</span></div>
+        <div class="s-item"><span class="s-title">盘中报告 11-17</span><span class="s-time">11/17</span><span class="s-count">2 条</span></div>
+        <div class="s-item"><span class="s-title">盘前报告 11-17</span><span class="s-time">11/17</span><span class="s-count">2 条</span></div>
+      </div>
+    </div>
+
+    <!-- 分区 -->
+    <div>
+      <div class="col-head"><b>方案 A：分区</b><span class="badge alt">一屏看全</span></div>
+      <div class="side">
+        <div class="side-top"><div class="side-brand">▥</div>
+          <div><div class="side-name">Stock Agent</div><div class="side-sub">远端 · 47.103.58.33:8686</div></div></div>
+        <button class="new-btn">＋ 新建对话</button>
+        <div class="grp-label">对话</div>
+        <div class="c-item on"><span class="c-title">下周 A 股的三个观察点</span><span class="c-time">14:20</span><span class="unread"></span></div>
+        <div class="c-item"><span class="c-title">华东医药跌破 20 日线怎么办</span><span class="c-time">11/17</span></div>
+        <div class="c-item"><span class="c-title">关于盘后报告：权重超限…</span><span class="c-time">11/18</span></div>
+        <div class="auto-head">
+          <span class="t">自动任务</span><span class="n">4 项 · 1 失败</span><span class="chev">▸</span>
+        </div>
+        <div class="task"><span class="task-time">08:30</span><span class="task-name">盘前报告</span><span class="dot ok"></span></div>
+        <div class="task"><span class="task-time">11:45</span><span class="task-name">盘中报告</span><span class="dot ok"></span></div>
+        <div class="task"><span class="task-time">16:10</span><span class="task-name">盘后报告</span><span class="dot idle"></span></div>
+        <div class="task"><span class="task-time">18:00</span><span class="task-name">每日机会发现</span><span class="dot bad"></span></div>
+      </div>
+    </div>
+
+    <!-- Tab -->
+    <div>
+      <div class="col-head"><b>方案 B：Tab</b><span class="badge new">推荐</span></div>
+      <div class="side">
+        <div class="side-top"><div class="side-brand">▥</div>
+          <div><div class="side-name">Stock Agent</div><div class="side-sub">远端 · 47.103.58.33:8686</div></div></div>
+        <button class="new-btn">＋ 新建对话</button>
+
+        <div class="tabs">
+          <div class="tab on" data-tab="t-chat">对话 <span class="tab-n">3</span></div>
+          <div class="tab" data-tab="t-auto">自动任务 <span class="tab-n">4</span><span class="tab-dot"></span></div>
+        </div>
+
+        <div class="tab-pane show" id="t-chat">
+          <div class="c-item on"><span class="c-title">下周 A 股的三个观察点</span><span class="c-time">14:20</span><span class="unread"></span></div>
+          <div class="c-item"><span class="c-title">华东医药跌破 20 日线怎么办</span><span class="c-time">11/17</span></div>
+          <div class="c-item"><span class="c-title">关于盘后报告：权重超限…</span><span class="c-time">11/18</span></div>
+          <div class="xstrip" data-tab="t-auto">
+            <span class="dot"></span>
+            <span>自动任务：今日 <b>2/4</b> 完成，<b>1 项失败</b></span>
+            <span class="go">去看 →</span>
+          </div>
+        </div>
+
+        <div class="tab-pane" id="t-auto">
+          <div class="auto-sum">
+            <span>今天 <b>4</b> 项</span><span>完成 <b>2</b></span>
+            <span style="color:var(--warn)">失败 <b style="color:var(--warn)">1</b></span><span>未到点 <b>1</b></span>
+          </div>
+          <div class="task open" data-open="h1">
+            <span class="task-time">08:30</span><span class="task-name">盘前报告</span><span class="dot ok"></span><span class="task-chev">▸</span>
+          </div>
+          <div class="task-hist show" id="h1">
+            <div class="hist-line"><span class="d">11-18</span>已生成<span class="x">· 查看</span></div>
+            <div class="hist-line"><span class="d">11-17</span>已生成<span class="x">· 查看</span></div>
+            <div class="hist-line"><span class="d">11-14</span>已生成<span class="x">· 查看</span></div>
+          </div>
+          <div class="task" data-open="h2">
+            <span class="task-time">11:45</span><span class="task-name">盘中报告</span><span class="dot ok"></span><span class="task-chev">▸</span>
+          </div>
+          <div class="task-hist" id="h2">
+            <div class="hist-line"><span class="d">11-18</span>已生成<span class="x">· 查看</span></div>
+            <div class="hist-line"><span class="d">11-17</span>已生成<span class="x">· 查看</span></div>
+          </div>
+          <div class="task" data-open="h3">
+            <span class="task-time">16:10</span><span class="task-name">盘后报告</span><span class="dot idle"></span><span class="task-chev">▸</span>
+          </div>
+          <div class="task-hist" id="h3">
+            <div class="hist-line"><span class="d">11-18</span>已生成<span class="x">· 查看</span></div>
+            <div class="hist-line"><span class="d">11-17</span>已生成<span class="x">· 查看</span></div>
+          </div>
+          <div class="task" data-open="h4">
+            <span class="task-time">18:00</span><span class="task-name">每日机会发现</span><span class="dot bad"></span><span class="task-chev">▸</span>
+          </div>
+          <div class="task-hist" id="h4">
+            <div class="hist-line"><span class="d">11-17</span>已生成<span class="x">· 查看</span></div>
+            <div class="hist-line"><span class="d">11-16</span><span class="warnx">超时未完成</span><span class="x">· 重跑</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="why" style="margin-top:16px">
+    Tab 好的地方：<em>列表只装一类东西</em>——对话页永远只有对话，不会因为今天跑了 4 个任务而多出 4 条；任务页可以有自己的排版（时间列、状态点、历史折叠），不受对话列表的行高约束。
+    <br>Tab 的代价：<em>失败会被藏起来</em>。所以必须有第三张图里的那个提示条（对话页底部常驻一行「自动任务：2/4 完成，1 项失败 →」），以及 Tab 上的小圆点。
+  </div>
+
+  <div class="sec-title">二、三个方案的取舍</div>
+  <table class="doc">
+    <thead><tr><th style="width:130px">方案</th><th>做法</th><th style="width:190px">优点</th><th style="width:230px">代价</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><b>A. 分区</b></td>
+        <td>侧栏上下两段：对话在上、自动任务在下（可折叠）</td>
+        <td>一屏见全；任务失败自然可见</td>
+        <td>任务区展开时会把对话往下推；两套行样式挤在 320px 里</td>
+      </tr>
+      <tr>
+        <td><b>B. Tab</b><br><span style="color:var(--accent)">推荐</span></td>
+        <td>顶部两个 Tab：对话 / 自动任务；各自一套列表与布局</td>
+        <td>列表纯净；任务区可做时间表；切换快</td>
+        <td>必须补：Tab 角标 + 对话页常驻状态条，否则漏看失败</td>
+      </tr>
+      <tr>
+        <td><b>C. 只做标记</b></td>
+        <td>仍混排，任务会话加图标、时间在左、去掉消息数</td>
+        <td>改动最小</td>
+        <td>每天还是新增 4 条，一周后照样找不到自己的对话</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="sec-title">三、Tab 方案的细节规则</div>
+  <table class="doc">
+    <thead><tr><th style="width:170px">项</th><th>规则</th></tr></thead>
+    <tbody>
+      <tr><td>默认 Tab</td><td>对话（主用途）；记住上次停留的 Tab，但启动时一律回到「对话」</td></tr>
+      <tr><td>Tab 角标</td><td>对话：未读数（人话：报告里被追问的新回复）；自动任务：失败数用琥珀点，无数字</td></tr>
+      <tr><td>跨 Tab 提示</td><td>对话 Tab 底部常驻一行状态条；任务全部正常时显示灰字「今日 4 项全部完成」，失败时变琥珀并带「去看 →」</td></tr>
+      <tr><td>任务聚合</td><td>每个任务一行；点开看历史（按天）；同一天重跑覆盖而非新增</td></tr>
+      <tr><td>追问升级</td><td>在任务会话里发了消息 → 该会话移到对话 Tab，标题带来源「盘后报告 · …」</td></tr>
+      <tr><td>搜索</td><td>搜索时跨两个 Tab，结果按分区展示；Tab 状态临时变为「搜索结果」</td></tr>
+      <tr><td>键盘</td><td><code>Cmd/Ctrl+1</code> 对话，<code>Cmd/Ctrl+2</code> 自动任务，<code>Cmd/Ctrl+N</code> 新建对话</td></tr>
+      <tr><td>空状态</td><td>对话 Tab：一行「开始第一次对话」。自动任务 Tab：一行「还没有定时任务 · 去任务页创建」</td></tr>
+    </tbody>
+  </table>
+
+  <div class="sec-title">四、视觉规格（和现有设计语言一致）</div>
+  <div class="row two">
+    <div class="box">
+      <h3>Tab 本身</h3>
+      <p>文字 Tab，不用胶囊：12.5px、未选 <code>--ink-3</code>、选中 <code>--ink</code> + 600 字重 + 2px 下划线（与设置页目录同一套规则）。</p>
+      <p>数量用等宽小字跟在名字后：<code>对话 3</code>、<code>自动任务 4</code>。失败时在「自动任务」后加 5px 琥珀圆点，不加数字（数字会被误读成"有 1 条没读"）。</p>
+    </div>
+    <div class="box">
+      <h3>两套行样式</h3>
+      <div class="legend" style="flex-direction:column;gap:8px;align-items:flex-start">
+        <span><b style="font-weight:600">对话：</b>黑体 12.5px 标题 + 右侧相对时间 + 未读点</span>
+        <span><b style="font-weight:600">任务：</b>等宽时间列 + 宋体任务名 + 状态点 + 展开箭头</span>
+        <span><i style="background:var(--accent)"></i>今日已完成</span>
+        <span><i style="background:var(--warn)"></i>失败 / 超时</span>
+        <span><i style="background:var(--rule-strong)"></i>今天还没到点</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="why" style="margin-top:16px">
+    数据前提没变：<code>copilot_session</code> 要加 <code>origin</code> / <code>task_id</code> / <code>run_status</code> / <code>has_user_message</code>，
+    历史会话按标题前缀回填 <code>origin=task</code>。没有这些字段，Tab 也分不出来。
+  </div>
+</div>
+
+<script>
+(() => {
+  document.querySelectorAll(".tab").forEach((tab) => {
+    tab.addEventListener("click", () => {
+      document.querySelectorAll(".tab").forEach((t) => t.classList.remove("on"));
+      tab.classList.add("on");
+      document.querySelectorAll(".tab-pane").forEach((p) => p.classList.remove("show"));
+      const pane = document.getElementById(tab.dataset.tab);
+      if (pane) pane.classList.add("show");
+    });
+  });
+  document.querySelectorAll("[data-tab]").forEach((el) => {
+    if (el.classList.contains("tab")) return;
+    el.addEventListener("click", () => {
+      const t = document.querySelector(`.tab[data-tab="${el.dataset.tab}"]`);
+      if (t) t.click();
+    });
+  });
+  const q = new URLSearchParams(location.search).get("tab");
+  if (q) { const t = document.querySelector(`.tab[data-tab="t-${q}"]`); if (t) t.click(); }
+  document.querySelectorAll(".task").forEach((t) => {
+    t.addEventListener("click", () => {
+      const h = document.getElementById(t.dataset.open);
+      if (h) h.classList.toggle("show");
+      t.classList.toggle("open");
+    });
+  });
+})();
+</script>
+</body>
+</html>
