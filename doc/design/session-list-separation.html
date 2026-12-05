@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Stock Agent · 会话列表：区分「对话」与「定时任务」</title>
+<style>
+  :root{
+    --paper:#FBFAF7; --paper-2:#F4F2EC; --canvas:#F2F2EF;
+    --ink:#14181C; --ink-2:#3D444B; --ink-3:#6B737B; --faint:#8D9199;
+    --rule:#E2DED4; --rule-strong:#CFC9BB;
+    --accent:#1F5C55; --accent-soft:#E7F0EE;
+    --up:#C0352B; --down:#2E7D5B; --warn:#A8761A; --warn-soft:#FBF3E2;
+    --serif:"Songti SC","Source Han Serif SC","Noto Serif SC",serif;
+    --mono:"SF Mono",ui-monospace,Menlo,Consolas,monospace;
+    --sans:-apple-system,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{background:var(--canvas);color:var(--ink);font:13px/1.7 var(--sans);padding:34px 38px 80px}
+  .doc{max-width:1320px;margin:0 auto}
+  h1{font-size:19px;font-weight:600;letter-spacing:-.01em}
+  .sub{color:var(--ink-3);font-size:12.5px;margin-top:6px}
+  .sec-title{font-size:12.5px;font-weight:600;color:var(--ink-2);margin:28px 0 12px;display:flex;align-items:center;gap:8px}
+  .sec-title::before{content:"";width:14px;height:1px;background:var(--rule-strong)}
+  code{font-family:var(--mono);font-size:11.5px;background:var(--paper);border:1px solid var(--rule);padding:1px 5px;border-radius:3px}
+
+  /* ── 三栏 ── */
+  .row{display:grid;grid-template-columns:360px 360px 1fr;gap:20px;align-items:start}
+  @media(max-width:1180px){.row{grid-template-columns:360px 360px;}.row > .note{grid-column:1/-1}}
+  .col-head{display:flex;align-items:baseline;gap:8px;margin-bottom:8px}
+  .col-head b{font-size:13px}
+  .col-head span{font-size:11.5px;color:var(--ink-3)}
+  .badge{font-size:10.5px;padding:1px 7px;border-radius:3px;border:1px solid}
+  .badge.old{color:var(--up);border-color:#f0c9c4;background:#fdf3f1}
+  .badge.new{color:var(--accent);border-color:#bcd7d1;background:var(--accent-soft)}
+
+  /* ── 侧栏外壳 ── */
+  .side{background:var(--paper);border:1px solid var(--rule);border-radius:4px;padding:12px 10px;min-height:560px}
+  .side-top{display:flex;align-items:center;gap:8px;padding:2px 4px 10px;border-bottom:1px solid var(--rule);margin-bottom:10px}
+  .side-brand{width:26px;height:26px;border-radius:4px;background:var(--paper-2);border:1px solid var(--rule);display:grid;place-items:center;font-size:12px}
+  .side-name{font-size:13px;font-weight:600}
+  .side-sub{font-size:10.5px;color:var(--ink-3)}
+  .new-btn{margin:8px 0 12px;height:30px;border:1px solid var(--rule-strong);border-radius:4px;background:transparent;color:var(--ink);font:inherit;font-size:12.5px;width:100%;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px}
+  .new-btn:hover{border-color:var(--accent);color:var(--accent)}
+  .grp-label{font-size:10.5px;color:var(--faint);padding:8px 6px 4px;font-weight:600;letter-spacing:.02em}
+
+  /* 现状条目 */
+  .s-item{display:flex;align-items:baseline;gap:8px;padding:7px 8px;border-radius:4px;cursor:pointer}
+  .s-item:hover{background:var(--paper-2)}
+  .s-item.on{background:var(--paper-2);box-shadow:inset 2px 0 0 var(--rule-strong)}
+  .s-title{flex:1;min-width:0;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .s-time{font-size:10.5px;color:var(--faint);font-family:var(--mono);flex:none}
+  .s-count{font-size:10.5px;color:var(--faint);padding-left:8px}
+
+  /* 新方向：对话条目 */
+  .c-item{display:flex;align-items:baseline;gap:8px;padding:7px 8px;border-radius:4px;cursor:pointer;border-left:2px solid transparent}
+  .c-item:hover{background:var(--paper-2)}
+  .c-item.on{background:var(--paper-2);border-left-color:var(--accent)}
+  .c-title{flex:1;min-width:0;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .c-time{font-size:10.5px;color:var(--faint);font-family:var(--mono);flex:none}
+  .unread{width:5px;height:5px;border-radius:50%;background:var(--accent);flex:none;margin-bottom:1px}
+
+  /* 新方向：自动任务区 */
+  .auto-head{display:flex;align-items:center;gap:6px;padding:10px 6px 6px;border-top:1px solid var(--rule);margin-top:10px;cursor:pointer;user-select:none}
+  .auto-head .t{font-size:10.5px;font-weight:600;color:var(--faint);letter-spacing:.02em}
+  .auto-head .n{font-family:var(--mono);font-size:10.5px;color:var(--faint)}
+  .auto-head .chev{margin-left:auto;font-size:10px;color:var(--faint);transition:transform .15s}
+  .auto-head.open .chev{transform:rotate(90deg)}
+  .task{display:flex;align-items:center;gap:9px;padding:6px 8px;border-radius:4px;cursor:pointer}
+  .task:hover{background:var(--paper-2)}
+  .task-time{font-family:var(--mono);font-size:10.5px;color:var(--faint);width:38px;flex:none;font-variant-numeric:tabular-nums}
+  .task-chev{font-size:9px;color:var(--faint);flex:none;transition:transform .15s}
+  .task.open .task-chev{transform:rotate(90deg)}
+  .task-name{flex:1;min-width:0;font-size:12.5px;font-family:var(--serif);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .dot{width:6px;height:6px;border-radius:50%;flex:none}
+  .dot.ok{background:var(--accent)}
+  .dot.bad{background:var(--warn)}
+  .dot.idle{background:var(--rule-strong)}
+  .dot.busy{background:var(--accent);animation:pulse 1.4s ease-in-out infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.25}}
+  .task-hist{display:none;padding:2px 8px 8px 55px}
+  .task-hist.show{display:block}
+  .hist-line{display:flex;align-items:center;gap:8px;padding:3px 0;font-size:11.5px;color:var(--ink-3);cursor:pointer}
+  .hist-line:hover{color:var(--ink)}
+  .hist-line .d{font-family:var(--mono);font-size:10.5px;color:var(--faint);width:38px}
+  .hist-line .x{font-size:10.5px;color:var(--faint)}
+
+  /* ── 说明卡 ── */
+  .box{background:var(--paper);border:1px solid var(--rule);border-radius:4px;padding:14px 16px}
+  .box h3{font-size:12px;font-weight:600;color:var(--ink-2);margin-bottom:8px;font-family:var(--serif)}
+  .box p{font-size:12.5px;color:var(--ink-2);line-height:1.85;margin-bottom:8px}
+  .box p:last-child{margin-bottom:0}
+  table.doc{width:100%;border-collapse:collapse;font-size:12px;background:var(--paper);border:1px solid var(--rule)}
+  table.doc th,table.doc td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+  table.doc th{background:var(--paper-2);font-weight:600;font-size:11.5px;color:var(--ink-2)}
+  table.doc tr:last-child td{border-bottom:none}
+  .why{border-left:2px solid var(--accent);padding:2px 0 2px 12px;font-size:12.5px;color:var(--ink-2);line-height:1.85;margin:10px 0}
+  .why em{font-style:normal;color:var(--accent)}
+  .legend{display:flex;flex-wrap:wrap;gap:14px;font-size:11.5px;color:var(--ink-3)}
+  .legend span{display:inline-flex;align-items:center;gap:5px}
+  .kv{display:grid;grid-template-columns:86px 1fr;gap:6px 12px;font-size:12px}
+  .kv dt{color:var(--ink-3)}
+  .kv dd{color:var(--ink)}
+</style>
+</head>
+<body>
+<div class="doc">
+  <h1>会话列表：怎么区分「我自己开的对话」和「定时任务的产出」</h1>
+  <div class="sub">现状是所有会话混排在一个线性列表里，每天固定新增 4–6 条，把人的对话挤下去。下面是三种处理方式的设计与取舍。</div>
+
+  <!-- ── 对比 ── -->
+  <div class="sec-title">一、并排看：现状 vs 新方向</div>
+  <div class="row">
+    <div>
+      <div class="col-head"><b>现状</b><span class="badge old">混排</span></div>
+      <div class="side">
+        <div class="side-top">
+          <div class="side-brand">▥</div>
+          <div><div class="side-name">Stock Agent</div><div class="side-sub">远端 · 47.103.58.33:8686</div></div>
+        </div>
+        <button class="new-btn">＋ 新建对话</button>
+
+        <div class="grp-label">今天</div>
+        <div class="s-item on">
+          <span class="s-title">加密货币亚洲时段前瞻 12-05</span>
+          <span class="s-time">16:00</span>
+          <span class="s-count">2 条</span>
+        </div>
+
+        <div class="grp-label">更早</div>
+        <div class="s-item"><span class="s-title">盘中报告 11-18</span><span class="s-time">11/18</span><span class="s-count">1 条</span></div>
+        <div class="s-item"><span class="s-title">盘前报告 11-18</span><span class="s-time">11/18</span><span class="s-count">2 条</span></div>
+        <div class="s-item"><span class="s-title">加密货币日线复盘 11-18</span><span class="s-time">11/18</span><span class="s-count">2 条</span></div>
+        <div class="s-item"><span class="s-title">每日机会发现 11-17</span><span class="s-time">11/17</span><span class="s-count">2 条</span></div>
+        <div class="s-item"><span class="s-title">盘后报告 11-17</span><span class="s-time">11/17</span><span class="s-count">2 条</span></div>
+        <div class="s-item"><span class="s-title">加密货币亚洲时段前瞻 11-17</span><span class="s-time">11/17</span><span class="s-count">2 条</span></div>
+        <div class="s-item"><span class="s-title">盘中报告 11-17</span><span class="s-time">11/17</span><span class="s-count">2 条</span></div>
+        <div class="s-item"><span class="s-title">盘前报告 11-17</span><span class="s-time">11/17</span><span class="s-count">2 条</span></div>
+        <div class="s-item"><span class="s-title">加密货币日线复盘 11-17</span><span class="s-time">11/17</span><span class="s-count">2 条</span></div>
+        <div class="s-item"><span class="s-title">每日机会发现 11-16</span><span class="s-time">11/16</span><span class="s-count">2 条</span></div>
+      </div>
+    </div>
+
+    <div>
+      <div class="col-head"><b>新方向</b><span class="badge new">分区 + 按任务聚合</span></div>
+      <div class="side">
+        <div class="side-top">
+          <div class="side-brand">▥</div>
+          <div><div class="side-name">Stock Agent</div><div class="side-sub">远端 · 47.103.58.33:8686</div></div>
+        </div>
+        <button class="new-btn">＋ 新建对话</button>
+
+        <div class="grp-label">对话</div>
+        <div class="c-item on">
+          <span class="c-title">下周 A 股的三个观察点</span>
+          <span class="c-time">14:20</span>
+          <span class="unread"></span>
+        </div>
+        <div class="c-item">
+          <span class="c-title">华东医药跌破 20 日线怎么办</span>
+          <span class="c-time">11/17</span>
+        </div>
+        <div class="c-item">
+          <span class="c-title">关于盘后报告：权重超限…</span>
+          <span class="c-time">11/18</span>
+        </div>
+
+        <div class="auto-head open" data-toggle="auto1">
+          <span class="t">自动任务</span>
+          <span class="n">4 项 · 今日 2 已完成</span>
+          <span class="chev">▸</span>
+        </div>
+        <div id="auto1">
+          <div class="task open" data-open="h1">
+            <span class="task-time">08:30</span>
+            <span class="task-name">盘前报告</span>
+            <span class="dot ok"></span>
+            <span class="task-chev">▸</span>
+          </div>
+          <div class="task-hist show" id="h1">
+            <div class="hist-line"><span class="d">11-18</span>已生成<span class="x">· 查看</span></div>
+            <div class="hist-line"><span class="d">11-17</span>已生成<span class="x">· 查看</span></div>
+            <div class="hist-line"><span class="d">11-14</span>已生成<span class="x">· 查看</span></div>
+          </div>
+
+          <div class="task" data-open="h2">
+            <span class="task-time">11:45</span>
+            <span class="task-name">盘中报告</span>
+            <span class="dot ok"></span>
+            <span class="task-chev">▸</span>
+          </div>
+          <div class="task-hist" id="h2">
+            <div class="hist-line"><span class="d">11-18</span>已生成<span class="x">· 查看</span></div>
+            <div class="hist-line"><span class="d">11-17</span>已生成<span class="x">· 查看</span></div>
+          </div>
+
+          <div class="task" data-open="h3">
+            <span class="task-time">16:10</span>
+            <span class="task-name">盘后报告</span>
+            <span class="dot idle"></span>
+            <span class="task-chev">▸</span>
+          </div>
+          <div class="task-hist" id="h3">
+            <div class="hist-line"><span class="d">11-18</span>已生成<span class="x">· 查看</span></div>
+            <div class="hist-line"><span class="d">11-17</span>已生成<span class="x">· 查看</span></div>
+          </div>
+
+          <div class="task" data-open="h4">
+            <span class="task-time">18:00</span>
+            <span class="task-name">每日机会发现</span>
+            <span class="dot bad"></span>
+            <span class="task-chev">▸</span>
+          </div>
+          <div class="task-hist" id="h4">
+            <div class="hist-line"><span class="d">11-17</span>已生成<span class="x">· 查看</span></div>
+            <div class="hist-line"><span class="d">11-16</span><span style="color:var(--warn)">超时未完成</span><span class="x">· 重跑</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="note">
+      <div class="box">
+        <h3>为什么不是「加个图标」就完事</h3>
+        <p>真正的问题不是识别，而是<em>数量</em>：4 个任务 × 每天 = 每天 4 条新记录，一周 28 条。加图标只是让人知道你被淹了，没解决被淹。</p>
+        <p>所以这一版做两件事：<b>分区</b>（对话归对话、机器归机器）+ <b>聚合</b>（同一任务的多天收成一条，点开看历史）。</p>
+      </div>
+      <div class="box" style="margin-top:12px">
+        <h3>状态点语义</h3>
+        <div class="legend">
+          <span><i class="dot ok" style="display:inline-block"></i>今日已完成</span>
+          <span><i class="dot busy" style="display:inline-block"></i>正在跑</span>
+          <span><i class="dot bad" style="display:inline-block"></i>失败 / 超时</span>
+          <span><i class="dot idle" style="display:inline-block"></i>今天还没到点</span>
+        </div>
+      </div>
+      <div class="box" style="margin-top:12px">
+        <h3>什么时候「任务」会变成「对话」</h3>
+        <p>你在某条报告下面追问了一句 → 这条会话就变成你的对话，从自动任务区移到「对话」区，标题加一个来源标注：</p>
+        <div class="c-item" style="margin-top:4px;border:1px solid var(--rule);border-radius:4px">
+          <span class="c-title">盘后报告 · 权重超限怎么办</span>
+          <span class="c-time">11/18</span>
+        </div>
+        <p style="margin-top:8px;font-size:11.5px;color:var(--ink-3)">判断依据：这条会话里出现过 user 消息。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── 方案对比 ── -->
+  <div class="sec-title">二、三个方案与取舍</div>
+  <table class="doc">
+    <thead><tr><th style="width:150px">方案</th><th>做法</th><th style="width:180px">优点</th><th style="width:200px">代价</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><b>A. 分区 + 聚合</b><br><span style="color:var(--accent)">推荐</span></td>
+        <td>侧栏分「对话」「自动任务」两段；自动任务按任务聚合，每个任务一行，展开看历史</td>
+        <td>列表不再随时间膨胀；一眼分清谁产生的</td>
+        <td>需要一个 <code>origin</code>/<code>task_id</code> 字段，并做历史回填</td>
+      </tr>
+      <tr>
+        <td><b>B. 只做标记</b></td>
+        <td>仍混排，任务会话加时钟图标 + 时间在左 + 去掉「N 条消息」+ 标题用任务名</td>
+        <td>改动最小，只动样式</td>
+        <td>列表依然每天变长，一周后还是找不到自己的对话</td>
+      </tr>
+      <tr>
+        <td><b>C. 加过滤</b></td>
+        <td>搜索框旁加「全部 / 对话 / 报告」切换</td>
+        <td>不改分组逻辑</td>
+        <td>多一步操作；默认视图仍然混杂</td>
+      </tr>
+    </tbody>
+  </table>
+  <div class="why">我的建议：<em>A 为主 + B 的视觉标记</em>。分区解决"找不到"，标记解决"看不出"，两者不冲突。C 可以作为补充的快捷键（<em>Ctrl/Cmd+1/2</em> 切换），但不要作为主要手段。</div>
+
+  <!-- ── 视觉规则 ── -->
+  <div class="sec-title">三、视觉规则（怎么让人一眼分清）</div>
+  <table class="doc">
+    <thead><tr><th style="width:170px">元素</th><th style="width:250px">对话（人开的）</th><th>自动任务（机器产出）</th></tr></thead>
+    <tbody>
+      <tr><td>标题字体</td><td>系统黑体，13px，常规字重</td><td><b>宋体</b>，12.5px，600 字重（研报语汇，和通栏标题一致）</td></tr>
+      <tr><td>第一列</td><td>无（标题直接起始）</td><td><b>时间列</b>：08:30，等宽小字、右对齐，像时刻表</td></tr>
+      <tr><td>右侧</td><td>相对时间（14:20 / 11/17）+ 未读点</td><td><b>状态点</b>：完成/运行中/失败/未到点</td></tr>
+      <tr><td>消息数</td><td>不显示（对话本身就知道长短）</td><td>不显示（报告没有"消息"概念）</td></tr>
+      <tr><td>标题内容</td><td>你说的话 / 自动摘要</td><td>固定任务名（不带日期，日期在历史里）</td></tr>
+      <tr><td>点击</td><td>打开会话</td><td>展开历史；再点某一天才打开那次的会话</td></tr>
+    </tbody>
+  </table>
+
+  <!-- ── 数据需求 ── -->
+  <div class="sec-title">四、要改的数据（现在只能靠标题猜）</div>
+  <div class="row" style="grid-template-columns:1fr 1fr">
+    <div class="box">
+      <h3>现状：<code>copilot_session</code> 没有来源字段</h3>
+      <p style="font-family:var(--mono);font-size:11.5px;line-height:1.9;background:var(--paper-2);padding:10px;border-radius:3px">
+        session_id · title · status<br>
+        current_page · anchor_symbol<br>
+        authority_level · created_at · updated_at<br>
+        last_message_at
+      </p>
+      <p>没有 <code>origin</code>，也没有 <code>task_id</code>，所以前端只能拿标题做正则匹配——一旦任务改名或标题被用户编辑就会失效。</p>
+    </div>
+    <div class="box">
+      <h3>要加的字段</h3>
+      <dl class="kv">
+        <dt>origin</dt><dd><code>user</code> / <code>task</code>（谁创建的）</dd>
+        <dt>task_id</dt><dd>关联的定时任务；用户对话为 null</dd>
+        <dt>run_status</dt><dd>成功 / 失败 / 超时（列表状态点用）</dd>
+        <dt>has_user_message</dt><dd>任务会话被追问后置 1，用于"升级为对话"</dd>
+      </dl>
+      <p style="margin-top:10px">历史数据回填：按标题前缀匹配已知任务名（盘前报告 / 盘中报告 / 盘后报告 / 每日机会发现 / 加密货币日线复盘 / 加密货币亚洲时段前瞻 / 周度复盘），匹配上的标 <code>origin=task</code>。</p>
+    </div>
+  </div>
+
+  <div class="why" style="margin-top:18px">
+    边界情况：① 任务失败时，自动任务区那条显示<span style="color:var(--warn)">琥珀点</span>，点开能「重跑」；② 同一天同一任务只保留一次（重跑覆盖而非新增）；③ 任务被删除后，历史会话保留在对话区并标注「已删除的任务」；④ 搜索的默认范围 = 全部，但结果里分区呈现。
+  </div>
+</div>
+
+<script>
+(() => {
+  document.querySelectorAll("[data-toggle]").forEach((head) => {
+    head.addEventListener("click", () => {
+      head.classList.toggle("open");
+      const body = document.getElementById(head.dataset.toggle);
+      if (body) body.style.display = head.classList.contains("open") ? "" : "none";
+    });
+  });
+  document.querySelectorAll(".task").forEach((t) => {
+    t.addEventListener("click", () => {
+      const h = document.getElementById(t.dataset.open);
+      if (h) h.classList.toggle("show");
+      t.classList.toggle("open");
+    });
+  });
+})();
+</script>
+</body>
+</html>
