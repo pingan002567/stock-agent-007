@@ -6313,6 +6313,9 @@ html.pet-window-root body { margin: 0; }
   --serif: "Songti SC", "Source Han Serif SC", "Noto Serif SC", "SimSun", serif;
   --warn: var(--amber);
   --warn-soft: var(--amber-soft);
+  /* 语义别名：结构强调色（原来叫 --blue，随主题切换） */
+  --accent: var(--blue);
+  --accent-soft: var(--blue-soft);
 }
 :root.light {
   --canvas: #f2f2ef;

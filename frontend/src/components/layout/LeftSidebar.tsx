@@ -227,7 +227,7 @@ export function LeftSidebar({
                 </div>
                 {openTask === g.taskId ? (
                   <div className="task-hist">
-                    {g.history.slice(0, 12).map((h) => (
+                    {g.history.slice(0, 5).map((h) => (
                       <div
                         key={h.session_id}
                         className="task-hist-line"
