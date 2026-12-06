@@ -539,9 +539,19 @@ def _ensure_copilot_session_origin_columns(conn: sqlite3.Connection) -> None:
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='copilot_message'"
         ).fetchone()
         if has_msg_table:
+            # 定时任务自己的提示也是一条 user_message（以「[定时任务」开头），
+            # 它不算"人参与"；只有人真的追问过才标记。
             conn.execute(
                 "UPDATE copilot_session SET has_user_message=1 WHERE session_id IN ("
-                " SELECT DISTINCT session_id FROM copilot_message WHERE kind='user_message'"
+                " SELECT DISTINCT session_id FROM copilot_message"
+                " WHERE kind='user_message' AND text NOT LIKE '[定时任务%'"
+                ")"
+            )
+            # 有 final_answer 说明那次跑出了结果 → 状态记 completed，失败/超时留空
+            conn.execute(
+                "UPDATE copilot_session SET run_status='completed'"
+                " WHERE origin='task' AND run_status IS NULL AND session_id IN ("
+                " SELECT DISTINCT session_id FROM copilot_message WHERE kind='final_answer'"
                 ")"
             )
 
