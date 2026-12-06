@@ -300,9 +300,10 @@ class CopilotRepoMixin:
                 """
                 INSERT INTO copilot_session(
                   session_id, title, status, current_page, anchor_symbol, authority_level,
-                  default_model, created_at, updated_at, last_message_at
+                  default_model, created_at, updated_at, last_message_at,
+                  origin, task_id, run_status, has_user_message
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(session_id) DO UPDATE SET
                   title=excluded.title,
                   status=excluded.status,
@@ -312,7 +313,11 @@ class CopilotRepoMixin:
                   default_model=excluded.default_model,
                   created_at=excluded.created_at,
                   updated_at=excluded.updated_at,
-                  last_message_at=excluded.last_message_at
+                  last_message_at=excluded.last_message_at,
+                  origin=excluded.origin,
+                  task_id=excluded.task_id,
+                  run_status=excluded.run_status,
+                  has_user_message=excluded.has_user_message
                 """,
                 (
                     session.session_id,
@@ -325,6 +330,10 @@ class CopilotRepoMixin:
                     session.created_at,
                     session.updated_at,
                     session.last_message_at,
+                    session.origin,
+                    session.task_id,
+                    session.run_status,
+                    1 if session.has_user_message else 0,
                 ),
             )
             self.conn.commit()
@@ -348,6 +357,24 @@ class CopilotRepoMixin:
         with self._lock:
             rows = self.conn.execute(query, tuple(params)).fetchall()
         return [self._row_to_copilot_session(row) for row in rows]
+
+    def set_session_run_status(self, session_id: str, run_status: str) -> None:
+        """记录定时任务最近一次运行结果（列表状态点用）。"""
+        with self._lock:
+            self.conn.execute(
+                "UPDATE copilot_session SET run_status = ? WHERE session_id = ?",
+                (run_status, session_id),
+            )
+            self.conn.commit()
+
+    def mark_session_user_message(self, session_id: str) -> None:
+        """会话里出现用户消息 → 标记为"人参与过"，前端会把它移出任务区。"""
+        with self._lock:
+            self.conn.execute(
+                "UPDATE copilot_session SET has_user_message = 1 WHERE session_id = ?",
+                (session_id,),
+            )
+            self.conn.commit()
 
     def delete_copilot_session(self, session_id: str) -> None:
         with self._lock:
@@ -556,6 +583,10 @@ class CopilotRepoMixin:
             updated_at=row["updated_at"],
             last_message_at=row["last_message_at"],
             message_count=(row["message_count"] if "message_count" in row.keys() else 0),
+            origin=(row["origin"] if "origin" in row.keys() and row["origin"] else "user"),
+            task_id=(row["task_id"] if "task_id" in row.keys() else None),
+            run_status=(row["run_status"] if "run_status" in row.keys() else None),
+            has_user_message=bool(row["has_user_message"]) if "has_user_message" in row.keys() else False,
         )
 
     def _row_to_copilot_message(self, row: sqlite3.Row) -> CopilotMessage:

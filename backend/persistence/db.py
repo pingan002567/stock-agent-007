@@ -472,6 +472,7 @@ def initialize(conn: sqlite3.Connection) -> None:
     _ensure_review_inbox_state_columns(conn)
     _ensure_copilot_run_log_columns(conn)
     _ensure_copilot_session_columns(conn)
+    _ensure_copilot_session_origin_columns(conn)
     _ensure_stock_quote_columns(conn)
     _ensure_stock_master_columns(conn)
     conn.commit()
@@ -489,6 +490,60 @@ def _ensure_holding_position_columns(conn: sqlite3.Connection) -> None:
     }
     if "currency" not in columns:
         conn.execute("ALTER TABLE holding_position ADD COLUMN currency TEXT NOT NULL DEFAULT ''")
+
+
+_TASK_TITLE_PREFIXES: list[tuple[str, str]] = [
+    ("盘前报告", "sched_premarket"),
+    ("盘中报告", "sched_intraday"),
+    ("盘后报告", "sched_close"),
+    ("每日机会发现", "sched_premarket_discovery"),
+    ("加密货币日线复盘", "sched_crypto_daily"),
+    ("加密货币亚洲时段前瞻", "sched_crypto_asia"),
+    ("加密货币美洲时段前检查", "sched_crypto_late"),
+    ("周度复盘", "sched_weekly_review"),
+]
+
+
+def _ensure_copilot_session_origin_columns(conn: sqlite3.Connection) -> None:
+    """会话来源：user(人开的) / task(定时任务产出)。
+
+    没有这两列时，前端只能靠标题正则猜"哪条是报告"，任务改名就失效。
+    历史数据按标题前缀回填 origin=task + task_id。
+    """
+    columns = {
+        row["name"] if isinstance(row, sqlite3.Row) else row[1]
+        for row in conn.execute("PRAGMA table_info(copilot_session)").fetchall()
+    }
+    added = False
+    if "origin" not in columns:
+        conn.execute("ALTER TABLE copilot_session ADD COLUMN origin TEXT NOT NULL DEFAULT 'user'")
+        added = True
+    if "task_id" not in columns:
+        conn.execute("ALTER TABLE copilot_session ADD COLUMN task_id TEXT")
+        added = True
+    if "run_status" not in columns:
+        conn.execute("ALTER TABLE copilot_session ADD COLUMN run_status TEXT")
+        added = True
+    if "has_user_message" not in columns:
+        conn.execute("ALTER TABLE copilot_session ADD COLUMN has_user_message INTEGER NOT NULL DEFAULT 0")
+        added = True
+    if added:
+        for prefix, task_id in _TASK_TITLE_PREFIXES:
+            conn.execute(
+                "UPDATE copilot_session SET origin='task', task_id=? "
+                "WHERE origin='user' AND title LIKE ?",
+                (task_id, f"{prefix}%"),
+            )
+        # 已有 user 消息的会话视为"人参与过"，用于从任务区升级到对话区
+        has_msg_table = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='copilot_message'"
+        ).fetchone()
+        if has_msg_table:
+            conn.execute(
+                "UPDATE copilot_session SET has_user_message=1 WHERE session_id IN ("
+                " SELECT DISTINCT session_id FROM copilot_message WHERE kind='user_message'"
+                ")"
+            )
 
 
 def _ensure_stock_master_columns(conn: sqlite3.Connection) -> None:

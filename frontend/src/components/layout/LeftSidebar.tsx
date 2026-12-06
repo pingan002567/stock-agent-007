@@ -30,6 +30,23 @@ function sessTime(s: CopilotSession): string {
     : `${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getDate()).padStart(2, "0")}`;
 }
 
+/** 任务会话标题形如「盘前报告 11-18」：去掉尾部日期，得到任务名 */
+function taskName(title: string): string {
+  return title.replace(/\s+\d{4}-\d{2}-\d{2}$/, "").replace(/\s+\d{1,2}-\d{1,2}$/, "").trim() || title;
+}
+
+function statusClass(runStatus?: string | null): string {
+  if (runStatus === "completed") return "ok";
+  if (runStatus === "failed") return "warn";
+  if (runStatus === "running") return "busy";
+  return "idle";
+}
+
+function dayLabel(s: CopilotSession): string {
+  const d = new Date(activityTime(s));
+  return `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
 export function LeftSidebar({
   onOpenSettings,
   onOpenWorkspace,
@@ -72,10 +89,35 @@ export function LeftSidebar({
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [tab, setTab] = useState<"chat" | "tasks">("chat");
+  const [openTask, setOpenTask] = useState<string | null>(null);
+
+  // 定时任务产出 vs 人开的对话：任务会话被追问过(has_user_message)就算"对话"
+  const chatSessions = useMemo(
+    () => sessions.filter((s) => s.origin !== "task" || s.has_user_message),
+    [sessions],
+  );
+  const taskGroups = useMemo(() => {
+    const map = new Map<string, CopilotSession[]>();
+    for (const s of sessions) {
+      if (s.origin !== "task" || s.has_user_message) continue;
+      const key = s.task_id || "unknown";
+      if (!map.has(key)) map.set(key, []);
+      map.get(key)!.push(s);
+    }
+    return [...map.entries()]
+      .map(([taskId, items]) => {
+        const sorted = [...items].sort((a, b) => activityTime(b).localeCompare(activityTime(a)));
+        return { taskId, name: taskName(sorted[0]?.title ?? ""), latest: sorted[0], history: sorted };
+      })
+      .sort((a, b) => activityTime(b.latest).localeCompare(activityTime(a.latest)));
+  }, [sessions]);
+  const taskAlert = taskGroups.some((g) => g.latest.run_status === "failed");
 
   const groups = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const filtered = q ? sessions.filter((s) => s.title.toLowerCase().includes(q)) : sessions;
+    const source = q ? sessions : chatSessions;
+    const filtered = q ? source.filter((s) => s.title.toLowerCase().includes(q)) : source;
     const out: { label: string; items: CopilotSession[] }[] = [];
     for (const s of filtered) {
       const label = groupLabel(activityTime(s));
@@ -84,7 +126,7 @@ export function LeftSidebar({
       else out.push({ label, items: [s] });
     }
     return out;
-  }, [sessions, query]);
+  }, [sessions, chatSessions, query]);
 
   return (
     <aside className={`left-sidebar${variant === "drawer" ? " m-drawer-panel" : ""}`}>
@@ -146,6 +188,64 @@ export function LeftSidebar({
         </div>
       )}
 
+      <div className="sess-tabs">
+        <button
+          type="button"
+          className={`sess-tab${tab === "chat" ? " on" : ""}`}
+          onClick={() => setTab("chat")}
+        >
+          对话 <span className="sess-tab-n">{chatSessions.length}</span>
+        </button>
+        <button
+          type="button"
+          className={`sess-tab${tab === "tasks" ? " on" : ""}${taskAlert ? " alert" : ""}`}
+          onClick={() => setTab("tasks")}
+        >
+          自动任务 <span className="sess-tab-n">{taskGroups.length}</span>
+          {taskAlert ? <span className="sess-tab-dot" aria-hidden /> : null}
+        </button>
+      </div>
+
+      {tab === "tasks" && !query ? (
+        <nav className="sessions">
+          {taskGroups.length === 0 ? (
+            <div className="sess-empty">
+              <div>还没有定时任务产出</div>
+              <div className="sess-empty-hint">在「任务」页创建后，报告会出现在这里</div>
+            </div>
+          ) : (
+            taskGroups.map((g) => (
+              <div key={g.taskId}>
+                <div
+                  className={`task-row${openTask === g.taskId ? " open" : ""}`}
+                  onClick={() => setOpenTask(openTask === g.taskId ? null : g.taskId)}
+                >
+                  <span className="task-time">{sessTime(g.latest)}</span>
+                  <span className="task-name">{g.name}</span>
+                  <span className={`task-dot ${statusClass(g.latest.run_status)}`} />
+                  <span className="task-chev">▸</span>
+                </div>
+                {openTask === g.taskId ? (
+                  <div className="task-hist">
+                    {g.history.slice(0, 12).map((h) => (
+                      <div
+                        key={h.session_id}
+                        className="task-hist-line"
+                        onClick={() => { switchSession(h.session_id); onSessionPicked?.(); }}
+                      >
+                        <span className="d">{dayLabel(h)}</span>
+                        <span className={h.run_status === "failed" ? "warnx" : ""}>
+                          {h.run_status === "failed" ? "失败" : h.run_status === "skipped" ? "已跳过" : "已生成"}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            ))
+          )}
+        </nav>
+      ) : (
       <nav className="sessions">
         {groups.length === 0 && (
           <div className="sess-empty">
@@ -236,6 +336,7 @@ export function LeftSidebar({
           </div>
         ))}
       </nav>
+      )}
 
       <div className="left-foot">
         <button

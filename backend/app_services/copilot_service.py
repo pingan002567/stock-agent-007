@@ -397,6 +397,8 @@ class CopilotService:
             anchor_symbol=payload.anchor_symbol,
             authority_level=payload.authority_level,
             default_model=(payload.default_model or "").strip() or None,
+            origin=(getattr(payload, "origin", "user") or "user"),
+            task_id=getattr(payload, "task_id", None),
             created_at=created_at,
             updated_at=created_at,
             last_message_at=None,
@@ -798,6 +800,8 @@ class CopilotService:
                 payload=user_payload,
             )
         )
+        if (getattr(request, "origin", "user") or "user") == "user":
+            self.repo.mark_session_user_message(session.session_id)
         session = self._refresh_session_title(session, request)
         self._runs[run_id] = CopilotRunState(
             request=request,
@@ -1517,6 +1521,8 @@ class CopilotService:
                 current_page=request.page,
                 anchor_symbol=request.symbol,
                 authority_level=request.authority_level,
+                origin=(getattr(request, "origin", "user") or "user"),
+                task_id=getattr(request, "task_id", None),
             )
         )
 

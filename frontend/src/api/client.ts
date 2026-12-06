@@ -136,6 +136,12 @@ export interface CopilotSession {
   anchor_symbol?: string | null;
   last_message_at?: string | null;
   default_model?: string | null;
+  /** user=人开的对话，task=定时任务产出 */
+  origin?: "user" | "task" | string;
+  task_id?: string | null;
+  /** 任务最近一次运行结果 */
+  run_status?: "completed" | "failed" | "skipped" | "running" | string | null;
+  has_user_message?: boolean;
 }
 
 export interface CopilotMessage {

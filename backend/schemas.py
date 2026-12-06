@@ -829,6 +829,12 @@ class CopilotSession(BaseModel):
     last_message_at: Optional[str] = None
     # 列表视图元信息:用户可见消息数(user_message + final_answer)
     message_count: int = 0
+    # 来源：user=人开的对话，task=定时任务产出（前端据此分 Tab）
+    origin: str = "user"
+    task_id: Optional[str] = None
+    # 任务最近一次运行结果：completed / failed / skipped / running
+    run_status: Optional[str] = None
+    has_user_message: bool = False
 
 
 class CopilotSessionCreateRequest(BaseModel):
@@ -837,6 +843,8 @@ class CopilotSessionCreateRequest(BaseModel):
     anchor_symbol: Optional[str] = None
     authority_level: AuthorityLevel = AuthorityLevel.A4
     default_model: Optional[str] = None
+    origin: str = "user"
+    task_id: Optional[str] = None
 
 
 class CopilotMessage(BaseModel):
@@ -864,6 +872,9 @@ class CopilotRequest(BaseModel):
     attachments: List[Dict[str, Any]] = Field(default_factory=list)
     # DeerFlow-native HumanMessage.additional_kwargs.human_input_response
     human_input_response: Optional[Dict[str, Any]] = None
+    # 定时任务触发时标明来源（普通对话留空）
+    origin: str = "user"
+    task_id: Optional[str] = None
 
 
 class CopilotSessionUpdateRequest(BaseModel):

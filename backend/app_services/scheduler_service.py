@@ -630,6 +630,8 @@ class SchedulerService:
             ),
             page=task.get("page") or "chat",
             authority_level=cap_duty_authority(str(task.get("authority_level") or "A2")),
+            origin="task",
+            task_id=str(task.get("task_id") or "") or None,
         )
         outcome: dict[str, Any] = {
             "run_id": None,
@@ -654,6 +656,12 @@ class SchedulerService:
             outcome["error"] = f"timeout after {RUN_TIMEOUT_SECONDS}s"
         except Exception as exc:  # 单任务失败不拖垮循环
             outcome["error"] = str(exc)[:200]
+        if outcome.get("session_id"):
+            status = outcome.get("status") or ("failed" if outcome.get("error") else "completed")
+            try:
+                self.repo.set_session_run_status(str(outcome["session_id"]), status)
+            except Exception:  # 状态点失败不影响主流程
+                logger.warning("set_session_run_status failed for %s", outcome.get("session_id"))
         self._persist_ops_briefing(task, outcome)
         self._write_run_trace(task, outcome)
         self._notify_duty_outcome(task, outcome)
